@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { sb, fShort, fTime, fDay, bookingLabel } from './lib.js'
+import { sb, fShort, fTime, fDay, bookingLabel, isoDate, addDays, waLink, waNumber, errMsg } from './lib.js'
+import { groupReturns, returnMessage, daysBetween, fDM, procName, GROUP_DAYS } from './returns.js'
 import { CampaignsTab } from './Campaigns.jsx'
 
 const STATUS = {
@@ -10,16 +11,16 @@ const STATUS = {
 
 // Histórico dos lembretes automáticos por WhatsApp + os que estão programados
 export function MessagesTab({ salon, openClient, clients, reload }) {
-  const [sub, setSub] = useState(() => { try { return localStorage.getItem('caju.msgTab') || 'reminders' } catch { return 'reminders' } })
+  const [sub, setSub] = useState(() => { try { return localStorage.getItem('caju.msgTab') || 'returns' } catch { return 'returns' } })
   const pick = (k) => { setSub(k); try { localStorage.setItem('caju.msgTab', k) } catch { /* */ } }
   return (
     <div className="stack">
       <div className="cal-switch" role="tablist">
-        {[['reminders', 'Lembretes'], ['campaigns', 'Campanhas']].map(([k, l]) => (
+        {[['returns', 'Retornos'], ['reminders', 'Lembretes'], ['campaigns', 'Campanhas']].map(([k, l]) => (
           <button key={k} role="tab" aria-selected={sub === k} className={sub === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>
         ))}
       </div>
-      {sub === 'campaigns' ? <CampaignsTab salon={salon} clients={clients} reload={reload} /> : <Reminders salon={salon} openClient={openClient} />}
+      {sub === 'campaigns' ? <CampaignsTab salon={salon} clients={clients} reload={reload} /> : sub === 'returns' ? <Returns salon={salon} openClient={openClient} /> : <Reminders salon={salon} openClient={openClient} />}
     </div>
   )
 }
@@ -96,6 +97,92 @@ function Reminders({ salon, openClient }) {
           </div>
         )}
       </section>
+    </div>
+  )
+}
+
+// ---------- US-03: clientes a contactar para retorno / manutenção ----------
+function Returns({ salon, openClient }) {
+  const [groups, setGroups] = useState(null)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(() => new Set())
+  const [onlyConsent, setOnlyConsent] = useState(false)
+  const [hasConfig, setHasConfig] = useState(true)
+  const today = isoDate(new Date())
+  const notice = salon.return_notice_days ?? 5
+  const auto = salon.return_mode === 'auto'
+
+  async function load() {
+    setError('')
+    const [{ data, error }, { count }] = await Promise.all([
+      sb.rpc('return_candidates', { p_salon: salon.id, p_from: isoDate(addDays(new Date(), -90)), p_to: isoDate(addDays(new Date(), notice + GROUP_DAYS)) }),
+      sb.from('services').select('id', { count: 'exact', head: true }).eq('salon_id', salon.id).neq('return_kind', 'none'),
+    ])
+    if (error) { setError(errMsg(error)); setGroups([]); return }
+    setHasConfig((count ?? 0) > 0)
+    setGroups(groupReturns(data ?? [], { today, notice }))
+  }
+  useEffect(() => { load() }, [salon.id, notice]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function mark(g, status, message) {
+    const rows = g.items.map((i) => ({ salon_id: salon.id, client_id: g.client_id, target_service_id: i.target_service_id, due_date: i.due_date, status, channel: 'manual', message: message ?? null }))
+    const { error } = await sb.from('return_contacts').upsert(rows, { onConflict: 'client_id,target_service_id,due_date' })
+    if (error) return setError(errMsg(error))
+    setDone((s) => new Set([...s, g.client_id + g.items[0].due_date]))
+  }
+
+  if (groups === null) return <p className="muted">A carregar…</p>
+  const list = groups.filter((g) => !done.has(g.client_id + g.items[0].due_date) && (!onlyConsent || g.marketing_consent))
+
+  return (
+    <div className="stack">
+      {error && <p className="alert">{error}</p>}
+      {!hasConfig && <p className="notice small">Ainda nenhum serviço tem retorno ou manutenção. Defina o intervalo de cada serviço em <b>Serviços → Editar → Retorno ou manutenção</b>.</p>}
+      <p className="muted small">
+        Clientes que devem voltar nos próximos <b>{notice} dias</b> (ou que já passaram do retorno ideal) e ainda não têm marcação.
+        {auto ? ' Modo automático: as que aceitaram marketing recebem a mensagem sozinhas; as restantes ficam aqui para decidir.' : ' Modo manual: “Enviar” abre o seu WhatsApp com a mensagem pronta.'}
+      </p>
+      <label className="check small"><input type="checkbox" checked={onlyConsent} onChange={(e) => setOnlyConsent(e.target.checked)} /> Só clientes que aceitaram marketing</label>
+      {list.length === 0 && <p className="empty">Nenhuma cliente a contactar por agora 🌿</p>}
+      <div className="stack tight">
+        {list.map((g) => {
+          const first = g.items[0]
+          const late = daysBetween(first.due_date, today)
+          const msg = returnMessage(salon, g)
+          const canWa = waNumber(g.phone)?.length >= 11
+          return (
+            <div key={g.client_id + first.due_date} className="card stack tight">
+              <div className="service-admin">
+                <div className="grow">
+                  <button className="link name-link" onClick={() => openClient(g.client_id)}><strong>{g.client_name}</strong></button>
+                  <span className="muted small block">
+                    {g.items.map((i) => `${procName(i.service_name)} · ${i.return_kind === 'maintenance' ? 'manutenção' : 'retorno'} ideal ${fDM(i.due_date)}`).join(' — ')}
+                  </span>
+                  <span className="small block">
+                    {late > 0 ? <b>{late} dia{late === 1 ? '' : 's'} depois do ideal</b> : late === 0 ? <b>Hoje é o dia ideal</b> : `Faltam ${-late} dia${late === -1 ? '' : 's'}`}
+                    {' · '}última visita {fDM(first.last_done)}
+                  </span>
+                  {!g.marketing_consent && <span className="tag warn">Sem consentimento de marketing</span>}
+                  {auto && g.marketing_consent && <span className="tag">Envio automático</span>}
+                </div>
+              </div>
+              <details>
+                <summary className="small">Ver mensagem</summary>
+                <p className="small pre">{msg}</p>
+              </details>
+              <div className="row-actions">
+                {canWa ? (
+                  <a className="btn small primary" href={waLink(g.phone, msg)} target="_blank" rel="noreferrer" onClick={() => mark(g, 'contacted', msg)}>Enviar pelo WhatsApp</a>
+                ) : (
+                  <span className="muted small">Sem telemóvel válido{g.email ? ` · ${g.email}` : ''}</span>
+                )}
+                <button className="btn small ghost" onClick={() => mark(g, 'contacted')}>Contactada</button>
+                <button className="btn small ghost" onClick={() => mark(g, 'dismissed')}>Dispensar</button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

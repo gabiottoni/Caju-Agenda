@@ -142,7 +142,7 @@ function NewCampaign({ salon, clients, reload, onCancel, onDone }) {
   const [err, setErr] = useState('')
   const [groupName, setGroupName] = useState('')
   const [groupMsg, setGroupMsg] = useState('')
-  const tags = useMemo(() => allTags(clients), [clients])
+  const tags = useMemo(() => allTags(clients, salon.client_groups), [clients, salon.client_groups])
 
   useEffect(() => { sb.from('client_optouts').select('id').eq('salon_id', salon.id).then(({ data }) => setOptOut(new Set((data ?? []).map((x) => x.id)))) }, [salon.id])
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { sb, addDays, startOfDay } from './lib.js'
+import { sb, addDays, startOfDay, setCurrency } from './lib.js'
 import { Onboarding } from './Auth.jsx'
 import { BookingsList, NewBooking } from './Bookings.jsx'
 import { CalendarView } from './Calendar.jsx'
@@ -70,10 +70,25 @@ export default function Panel({ session }) {
     setHours(wh.data ?? [])
     setBlocks(bl.data ?? [])
     if (cl) setClients(cl)
+    setCurrency(s.currency)
     setSalon((prev) => (prev && JSON.stringify(prev) === JSON.stringify(s) ? prev : s))
   }, [session.user.id])
 
   useEffect(() => { load() }, [load])
+
+  // regresso do fluxo de ligação do WhatsApp (Kapso → agendacaju.com/?wa=ok&phone_number_id=…)
+  const [waMsg, setWaMsg] = useState('')
+  useEffect(() => {
+    const q = new URLSearchParams(location.search)
+    if (!q.get('wa')) return
+    const params = Object.fromEntries(q)
+    history.replaceState(null, '', location.pathname + location.hash)
+    if (q.get('wa') !== 'ok' || !q.get('setup_link_id')) { setWaMsg('A ligação do WhatsApp não foi concluída. Pode tentar de novo em Definições.'); return }
+    sb.functions.invoke('wa-connect', { body: { action: 'finish', ...params } }).then(({ data, error }) => {
+      setWaMsg(error || data?.error ? 'Não foi possível concluir a ligação do WhatsApp. Tente de novo em Definições.' : 'WhatsApp ligado ✓ As mensagens vão para aprovação da Meta e os lembretes começam assim que forem aprovadas.')
+      setTab('settings'); load()
+    })
+  }, [load])
 
   const salonId = salon?.id
   useEffect(() => {
@@ -116,6 +131,7 @@ export default function Panel({ session }) {
         <button className="link small" onClick={() => sb.auth.signOut()}>Sair</button>
       </header>
       <InstallHint />
+      {waMsg && <p className="notice" onClick={() => setWaMsg('')}>{waMsg}</p>}
       {needsSetup && (
         <p className="notice">
           Para começar: {services.length === 0 && <button className="link" onClick={() => go('services')}>adicione serviços</button>}

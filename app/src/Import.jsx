@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { sb, errMsg, fShort, fTime } from './lib.js'
+import { sb, curSymbol, errMsg, fShort, fTime } from './lib.js'
 
 // ---------- leitura do ficheiro ----------
 function decode(buf) {
@@ -129,7 +129,7 @@ const FIELDS = {
     ['phone', 'Telemóvel', ['telemovel', 'telefone', 'phone', 'mobile', 'celular', 'contacto']],
     ['email', 'E-mail', ['email', 'e mail', 'mail']],
     ['service', 'Serviço', ['servico', 'servicos', 'service', 'services', 'tratamento', 'procedimento']],
-    ['price', 'Valor (€)', ['preco', 'valor', 'price', 'total', 'montante', 'amount', 'pago']],
+    ['price', `Valor (${curSymbol()})`, ['preco', 'valor', 'price', 'total', 'montante', 'amount', 'pago']],
     ['status', 'Estado', ['estado', 'status', 'situacao']],
     ['notes', 'Notas', ['notas', 'notes', 'observacoes', 'obs']],
   ],

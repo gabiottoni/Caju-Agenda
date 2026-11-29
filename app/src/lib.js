@@ -34,7 +34,18 @@ export const fShort = (d) => fmt({ day: 'numeric', month: 'short' }).format(new 
 export const fDate = (d) => fmt({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(d))
 export const fTime = (d) => fmt({ hour: '2-digit', minute: '2-digit' }).format(new Date(d))
 export const fDayTime = (d) => `${fDay(d)}, ${fTime(d)}`
-export const fMoney = (c) => (c == null ? '' : new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(c / 100))
+// ---------- moeda (Definições → Moeda) ----------
+export const CURRENCIES = {
+  EUR: { label: 'Euro (€)', symbol: '€', locale: 'pt-PT', dial: '351' },
+  BRL: { label: 'Real brasileiro (R$)', symbol: 'R$', locale: 'pt-BR', dial: '55' },
+  USD: { label: 'Dólar americano (US$)', symbol: 'US$', locale: 'en-US', dial: '1' },
+  GBP: { label: 'Libra (£)', symbol: '£', locale: 'en-GB', dial: '44' },
+}
+let CUR = 'EUR'
+export const setCurrency = (c) => { CUR = CURRENCIES[c] ? c : 'EUR' }
+export const currency = () => CUR
+export const curSymbol = () => CURRENCIES[CUR].symbol
+export const fMoney = (c) => (c == null ? '' : new Intl.NumberFormat(CURRENCIES[CUR].locale, { style: 'currency', currency: CUR }).format(c / 100))
 export const fDur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`)
 
 export function openDays(hours, maxDays, now = new Date()) {
@@ -75,7 +86,11 @@ export const slugify = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLower
 export const phoneDigits = (p) => (p ?? '').replace(/\D/g, '')
 export function waNumber(phone) {
   let n = phoneDigits(phone)
-  if (n.length === 9) n = '351' + n
+  if (n.startsWith('00')) n = n.slice(2)
+  if (n.length === 9 && n.startsWith('9')) return '351' + n // telemóvel português
+  // sem indicativo: usa o do país da moeda do salão (ex.: Brasil, DDD + número = 10/11 dígitos)
+  if (CUR === 'BRL' && (n.length === 10 || n.length === 11)) return '55' + n
+  if (n.length === 9) return CURRENCIES[CUR].dial + n
   return n
 }
 export const waLink = (phone, text) => `https://wa.me/${waNumber(phone)}${text ? `?text=${encodeURIComponent(text)}` : ''}`

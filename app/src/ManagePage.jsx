@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import SlotPicker from './SlotPicker.jsx'
-import { sb, notify, errMsg, fDayTime, googleCalUrl, bookingLabel, clientIcsUrl, mapsLink } from './lib.js'
+import { sb, setCurrency, notify, errMsg, fDayTime, googleCalUrl, bookingLabel, clientIcsUrl, mapsLink } from './lib.js'
 
 const STATUS = {
   pending: ['A aguardar confirmação', 'pending'],
@@ -27,6 +27,7 @@ export default function ManagePage() {
     setBk(data ?? null)
     if (data) {
       const { data: s } = await sb.rpc('get_public_salon', { p_slug: data.salon_slug })
+      if (s) setCurrency(s.currency)
       setSalon(s)
     }
   }, [token])

@@ -2,9 +2,10 @@ import { QrBlock } from './Qr.jsx'
 import { PhotoEditor, deletePhotos, CoverEditor } from './Photos.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { PushCard } from './Push.jsx'
-import { sb, errMsg, fDur, fMoney, WEEKDAYS, isoDate, addDays, fDay, fTime, SUPABASE_URL } from './lib.js'
+import { sb, curSymbol, CURRENCIES, waLink, errMsg, fDur, fMoney, WEEKDAYS, isoDate, addDays, fDay, fTime, SUPABASE_URL } from './lib.js'
 
-const EMPTY = { name: '', description: '', duration: '30', price: '', compare: '', photos: [] }
+const EMPTY = { name: '', description: '', duration: '30', price: '', compare: '', photos: [], returnKind: 'none', returnWeeks: '', maintenanceId: '' }
+export const RETURN_KINDS = { none: 'Nenhum', maintenance: 'Manutenção', return: 'Retorno sugerido' }
 const cents = (v) => (v === '' ? null : Math.round(Number(v.replace(',', '.')) * 100))
 
 export function Services({ salon, services, reload }) {
@@ -18,7 +19,7 @@ export function Services({ salon, services, reload }) {
 
   function edit(s) {
     setEditId(s.id); setOpen(true)
-    setF({ name: s.name, description: s.description ?? '', duration: String(s.duration_min), price: s.price_cents == null ? '' : String(s.price_cents / 100), compare: s.compare_cents == null ? '' : String(s.compare_cents / 100), photos: s.photos ?? [] })
+    setF({ name: s.name, description: s.description ?? '', duration: String(s.duration_min), price: s.price_cents == null ? '' : String(s.price_cents / 100), compare: s.compare_cents == null ? '' : String(s.compare_cents / 100), photos: s.photos ?? [], returnKind: s.return_kind ?? 'none', returnWeeks: s.return_weeks == null ? '' : String(s.return_weeks), maintenanceId: s.maintenance_service_id ?? '' })
   }
   async function save(e) {
     e.preventDefault(); setError('')
@@ -30,6 +31,15 @@ export function Services({ salon, services, reload }) {
       price_cents: cents(f.price),
       compare_cents: cents(f.compare),
       photos: f.photos,
+      return_kind: f.returnKind,
+      return_weeks: f.returnKind === 'none' ? null : Number(f.returnWeeks),
+      maintenance_service_id: f.returnKind === 'maintenance' && f.maintenanceId ? f.maintenanceId : null,
+    }
+    if (f.returnKind !== 'none') {
+      const w = String(f.returnWeeks).trim()
+      if (!w) return setError('Indique o intervalo em semanas.')
+      if (!/^\d+$/.test(w)) return setError('Use um número inteiro de semanas.')
+      if (Number(w) < 1 || Number(w) > 52) return setError('O intervalo tem de ser entre 1 e 52 semanas.')
     }
     if (row.compare_cents != null && (row.price_cents == null || row.compare_cents <= row.price_cents)) return setError('O “preço antes” tem de ser maior do que o preço.')
     const before = editId ? services.find((x) => x.id === editId)?.photos ?? [] : []
@@ -63,13 +73,41 @@ export function Services({ salon, services, reload }) {
           <label>Descrição <span className="muted">(opcional)</span><input maxLength={160} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
           <div className="two">
             <label>Duração (min)<input required type="number" min={5} max={600} step={5} value={f.duration} onChange={(e) => setF({ ...f, duration: e.target.value })} /></label>
-            <label>Preço (€)<input inputMode="decimal" placeholder="25" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></label>
+            <label>Preço ({curSymbol()})<input inputMode="decimal" placeholder="25" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></label>
           </div>
           <label>
-            Preço antes (€) <span className="muted">(opcional — para promoções)</span>
+            Preço antes ({curSymbol()}) <span className="muted">(opcional — para promoções)</span>
             <input inputMode="decimal" placeholder="Ex.: 65" value={f.compare} onChange={(e) => setF({ ...f, compare: e.target.value })} />
-            <span className="muted small">Aparece riscado ao lado do preço: <s>65 €</s> 55 €</span>
+            <span className="muted small">Aparece riscado ao lado do preço: <s>{fMoney(6500)}</s> {fMoney(5500)}</span>
           </label>
+          <fieldset className="stack tight">
+            <label>
+              Retorno ou manutenção
+              <select value={f.returnKind} onChange={(e) => setF({ ...f, returnKind: e.target.value })}>
+                <option value="none">Nenhum</option>
+                <option value="maintenance">Manutenção (ex.: madeixas, luzes, extensão de pestanas ou unhas)</option>
+                <option value="return">Retorno sugerido (ex.: lash lifting, brow lamination)</option>
+              </select>
+            </label>
+            {f.returnKind !== 'none' && (
+              <>
+                <label>
+                  {f.returnKind === 'maintenance' ? 'Manutenção a cada (semanas)' : 'Retorno sugerido após (semanas)'}
+                  <input inputMode="numeric" placeholder={f.returnKind === 'maintenance' ? '3' : '6'} value={f.returnWeeks} onChange={(e) => setF({ ...f, returnWeeks: e.target.value })} />
+                  {f.returnKind === 'return' && <span className="muted small">Tempo mínimo para não prejudicar os fios. A cliente entra em “Clientes a contactar” uns dias antes.</span>}
+                </label>
+                {f.returnKind === 'maintenance' && (
+                  <label>
+                    Serviço de manutenção a marcar <span className="muted">(opcional)</span>
+                    <select value={f.maintenanceId} onChange={(e) => setF({ ...f, maintenanceId: e.target.value })}>
+                      <option value="">O próprio serviço</option>
+                      {services.filter((x) => x.id !== editId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+          </fieldset>
           <PhotoEditor salonId={salon.id} value={f.photos} onChange={(photos) => setF({ ...f, photos })} />
           <div className="row-actions">
             <button className="btn primary">Guardar</button>
@@ -87,7 +125,7 @@ export function Services({ salon, services, reload }) {
           {s.photos?.[0] && <img className="svc-thumb" src={s.photos[0]} alt="" />}
           <div className="grow">
             <strong>{s.name}</strong>
-            <span className="muted small block">{fDur(s.duration_min)} · {s.compare_cents ? <><s>{fMoney(s.compare_cents)}</s> </> : null}{fMoney(s.price_cents) || 'sem preço'}{!s.active && ' · oculto'}</span>
+            <span className="muted small block">{fDur(s.duration_min)} · {s.compare_cents ? <><s>{fMoney(s.compare_cents)}</s> </> : null}{fMoney(s.price_cents) || 'sem preço'}{s.return_kind && s.return_kind !== 'none' && ` · ${s.return_kind === 'maintenance' ? 'manutenção' : 'retorno'} ${s.return_weeks} sem.`}{!s.active && ' · oculto'}</span>
           </div>
           <div className="row-actions">
             <button className="btn small ghost" aria-label="Subir" disabled={i === 0} onClick={() => move(s, -1)}>↑</button>
@@ -290,6 +328,7 @@ export function Settings({ salon, reload }) {
     wa_reminders_enabled: salon.wa_reminders_enabled, wa_reminder_hours: salon.wa_reminder_hours, reminder_channel: salon.reminder_channel ?? 'whatsapp',
     maps_url: salon.maps_url ?? '', sell_products: salon.sell_products ?? false, push_upcoming: salon.push_upcoming, push_upcoming_min: salon.push_upcoming_min,
     min_notice_hours: salon.min_notice_hours, max_days_ahead: salon.max_days_ahead, cancel_limit_hours: salon.cancel_limit_hours, slot_step_min: salon.slot_step_min,
+    currency: salon.currency ?? 'EUR', return_mode: salon.return_mode ?? 'manual', return_notice_days: salon.return_notice_days ?? 5,
     google_tag_id: salon.google_tag_id ?? '', google_ads_conversion: salon.google_ads_conversion ?? '', umami_website_id: salon.umami_website_id ?? '',
   })
   const [ok, setOk] = useState('')
@@ -313,6 +352,27 @@ export function Settings({ salon, reload }) {
   return (
     <div className="stack">
       <PushCard salon={salon} />
+      <WhatsAppCard salon={salon} reload={reload} />
+      <form className="card stack" onSubmit={save}>
+        <h3>🔁 Mensagens de retorno</h3>
+        <p className="muted small">A aba <b>Mensagens → Retornos</b> mostra as clientes que devem voltar e ainda não têm marcação, com a mensagem pronta (nome e procedimento). Defina o intervalo de cada serviço em <b>Serviços</b>.</p>
+        <label>
+          Modo
+          <select value={f.return_mode} onChange={(e) => setF({ ...f, return_mode: e.target.value })}>
+            <option value="manual">Manual — eu envio pelo meu WhatsApp</option>
+            <option value="auto" disabled={!salon.wa_phone_number_id}>Automático — o app envia sozinho{salon.wa_phone_number_id ? '' : ' (ligue primeiro o WhatsApp)'}</option>
+          </select>
+          <span className="muted small">{f.return_mode === 'auto' ? 'Envia só às clientes que aceitaram mensagens de marketing, uma vez por retorno, entre as 10h e as 20h.' : 'Mostra todas as clientes; as que não aceitaram marketing aparecem com uma etiqueta e a decisão de enviar é sua.'}</span>
+        </label>
+        <label>
+          Avisar
+          <select value={f.return_notice_days} onChange={num('return_notice_days')}>
+            {[0, 3, 5, 7, 10, 14].map((d) => <option key={d} value={d}>{d === 0 ? 'no dia do retorno ideal' : `${d} dias antes do retorno ideal`}</option>)}
+          </select>
+        </label>
+        {f.return_mode === 'auto' && <ReturnTemplateStatus salon={salon} reload={reload} />}
+        <button className="btn primary">Guardar</button>
+      </form>
       <form className="card stack" onSubmit={save}>
         <h3>⏰ Aviso da próxima cliente</h3>
         <p className="muted small">Recebe uma notificação antes de uma cliente, <b>só quando há um intervalo antes dela</b> (sem outra cliente a terminar nesse período). Em dias de clientes seguidas não incomoda. Precisa das notificações ativas neste aparelho.</p>
@@ -399,6 +459,17 @@ export function Settings({ salon, reload }) {
         <button className="btn primary">Guardar</button>
       </form>
       <form className="card stack" onSubmit={save}>
+        <h3>💶 Moeda</h3>
+        <p className="muted small">Usada nos preços da página de marcação, na Faturação e nos Produtos. Mudar a moeda não converte valores já guardados.</p>
+        <label>
+          Moeda
+          <select value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>
+            {Object.entries(CURRENCIES).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
+          </select>
+        </label>
+        <button className="btn primary">Guardar</button>
+      </form>
+      <form className="card stack" onSubmit={save}>
         <h3>Dados e regras</h3>
         {ok && <p className="notice">{ok}</p>}
         {error && <p className="alert">{error}</p>}
@@ -424,6 +495,79 @@ export function Settings({ salon, reload }) {
         </div>
         <button className="btn primary">Guardar</button>
       </form>
+    </div>
+  )
+}
+
+// ---------- WhatsApp da profissional (US-04) ----------
+async function callFn(name, body) {
+  const { data, error } = await sb.functions.invoke(name, { body })
+  if (error) {
+    let msg = error.message
+    try { const j = await error.context.json(); msg = j.error ?? msg } catch { /* */ }
+    throw new Error(msg)
+  }
+  if (data?.error) throw new Error(data.error)
+  return data
+}
+
+function WhatsAppCard({ salon, reload }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function connect() {
+    setBusy(true); setError('')
+    try {
+      const { url } = await callFn('wa-connect', { action: 'link' })
+      location.href = url
+    } catch (e) { setError(e.message); setBusy(false) }
+  }
+  async function disconnect() {
+    if (!confirm('Desligar o WhatsApp deste salão? Os lembretes passam a ir por e-mail e os retornos automáticos param.')) return
+    setBusy(true); setError('')
+    try { await callFn('wa-connect', { action: 'disconnect' }); reload() } catch (e) { setError(e.message) }
+    setBusy(false)
+  }
+  return (
+    <section className="card stack">
+      <h3>💬 WhatsApp do salão</h3>
+      {error && <p className="alert">{error}</p>}
+      {salon.wa_phone_number_id ? (
+        <>
+          <p className="notice small">Ligado ✓ — os lembretes, confirmações e retornos automáticos saem do WhatsApp do salão.</p>
+          <button type="button" className="link small danger" disabled={busy} onClick={disconnect}>Desligar o WhatsApp</button>
+        </>
+      ) : (
+        <>
+          <p className="muted small">Ligue o seu número em 5 minutos: entra com o Facebook, escolhe o número e confirma com o código que chega por SMS. Pode continuar a usar a app WhatsApp Business no telemóvel. Enquanto não ligar, os lembretes vão por e-mail.</p>
+          <button type="button" className="btn primary" disabled={busy} onClick={connect}>{busy ? 'A abrir…' : 'Ligar o meu WhatsApp'}</button>
+        </>
+      )}
+    </section>
+  )
+}
+
+function ReturnTemplateStatus({ salon, reload }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const st = salon.wa_return_status
+  async function act(action) {
+    setBusy(true); setMsg('')
+    try { const r = await callFn('return-reminders', { action }); if (r?.status) setMsg(''); reload() } catch (e) { setMsg(e.message) }
+    setBusy(false)
+  }
+  return (
+    <div className="stack tight">
+      {!st && <p className="muted small">Antes do primeiro envio automático, a Meta tem de aprovar a mensagem de retorno (minutos a 1 dia).</p>}
+      {st && st !== 'APPROVED' && <p className="muted small">⏳ Mensagem de retorno: <b>{st === 'PENDING' ? 'em aprovação na Meta' : st}</b>. Os envios começam quando for aprovada.</p>}
+      {st === 'APPROVED' && <p className="notice small">Mensagem de retorno aprovada pela Meta ✓</p>}
+      {msg && <p className="alert small">{msg}</p>}
+      <div className="row-actions">
+        {!st || st === 'REJECTED' ? (
+          <button type="button" className="btn small" disabled={busy} onClick={() => act('setup')}>Pedir aprovação à Meta</button>
+        ) : st !== 'APPROVED' && (
+          <button type="button" className="btn small ghost" disabled={busy} onClick={() => act('status')}>Atualizar estado</button>
+        )}
+      </div>
     </div>
   )
 }

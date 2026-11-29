@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sb, notify, errMsg, fDay, fTime, fMoney, fDur, isoDate, waLink, googleCalUrl, bookingServices, bookingLabel } from './lib.js'
+import { sb, curSymbol, notify, errMsg, fDay, fTime, fMoney, fDur, isoDate, waLink, googleCalUrl, bookingServices, bookingLabel } from './lib.js'
 import { confirmText, movedText, reminderText } from './Bookings.jsx'
 
 const STATUS = { pending: 'Pedido por aprovar', confirmed: 'Confirmada', cancelled: 'Cancelada', declined: 'Recusada' }
@@ -212,7 +212,7 @@ function EditForm({ b, services, onCancel, onSaved }) {
               {services.filter((s) => s.active || s.id === r.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <label className="mini">Min<input type="number" min={0} step={5} inputMode="numeric" value={r.dur} onChange={(e) => set(i, { dur: e.target.value })} /></label>
-            <label className="mini">€<input inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></label>
+            <label className="mini">{curSymbol()}<input inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></label>
             <button type="button" className="btn small ghost" aria-label="Remover serviço" disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
           </div>
         ))}
@@ -273,7 +273,7 @@ export function SellForm({ salon, booking, clientId, onCancel, onSaved }) {
           </label>
           <div className="two">
             <label>Quantidade<input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} /></label>
-            <label>Preço unitário (€)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
+            <label>Preço unitário ({curSymbol()})<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
           </div>
           {p && <p className="small">Total: <b>{fMoney((cents(price) ?? 0) * (Number(qty) || 1))}</b></p>}
         </>

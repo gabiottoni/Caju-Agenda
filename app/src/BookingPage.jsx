@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import SlotPicker from './SlotPicker.jsx'
 import { Lightbox } from './Photos.jsx'
-import { sb, notify, errMsg, fDayTime, fMoney, fDur, validEmail, validPhone } from './lib.js'
+import { slugServico } from './returns.js'
+import { sb, setCurrency, currency, notify, errMsg, fDayTime, fMoney, fDur, validEmail, validPhone } from './lib.js'
 import { getConsent, setConsent, loadGoogleTag, track, trackConversion, loadUmami, umamiEvent } from './tracking.js'
 
 const REFERRALS = ['Google', 'Instagram', 'Facebook', 'Indicação de uma amiga', 'Já sou cliente', 'Outro']
@@ -13,9 +14,7 @@ const STEPS = [
   ['details', 'Dados'],
 ]
 
-// "[Combo] Olhar de Festa" → "olhar-de-festa"; "[PACK] Sobrancelha + Buço" → "sobrancelha-buco"
-export const slugServico = (n) =>
-  n.replace(/\[[^\]]*\]/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export { slugServico } from './returns.js'
 
 export default function BookingPage() {
   const { slug = '' } = useParams()
@@ -33,6 +32,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     sb.rpc('get_public_salon', { p_slug: slug }).then(({ data }) => {
+      if (data) setCurrency(data.currency)
       setSalon(data ?? null)
       if (data) document.title = `Marcar — ${data.name}`
       // ?servico=olhar-de-festa (links de anúncios) → serviço já escolhido
@@ -128,7 +128,7 @@ export default function BookingPage() {
     notify({ event: 'requested', token: data.manage_token })
     // medição (sem dados pessoais): só o valor e os serviços
     const value = totalCents != null ? totalCents / 100 : undefined
-    track('marcacao_concluida', { value, currency: 'EUR', items: chosen.map((s) => ({ item_name: s.name })) })
+    track('marcacao_concluida', { value, currency: currency(), items: chosen.map((s) => ({ item_name: s.name })) })
     trackConversion(salon.google_ads_conversion, value)
     umamiEvent('marcacao_concluida', { valor: value ?? 0, servicos: chosen.length, origem: form.referral || 'nao_indicado', autorizou_marketing: form.marketing })
     setToken(data.manage_token)

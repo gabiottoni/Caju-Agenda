@@ -4,8 +4,61 @@ import { sb, errMsg, fDate, fTime, waLink, bookingLabel, phoneDigits, validEmail
 
 const STATUS_PT = { pending: 'pendente', confirmed: '', declined: 'recusada', cancelled: 'cancelada' }
 
-export function allTags(clients) {
-  return [...new Set(clients.flatMap((c) => c.tags ?? []))].sort((a, b) => a.localeCompare(b, 'pt'))
+export function allTags(clients, extra = []) {
+  return [...new Set([...(extra ?? []), ...clients.flatMap((c) => c.tags ?? [])])].sort((a, b) => a.localeCompare(b, 'pt'))
+}
+const groupKey = (g) => g.trim().toLocaleLowerCase('pt')
+
+// US-01 — criar um grupo na aba Clientes e escolher logo quem entra
+function GroupForm({ salon, clients, tags, onCancel, onSaved }) {
+  const [name, setName] = useState('')
+  const [q, setQ] = useState('')
+  const [picked, setPicked] = useState(() => new Set())
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase()
+    return t ? clients.filter((c) => c.name.toLowerCase().includes(t) || phoneDigits(c.phone).includes(t.replace(/\D/g, '') || '§')) : clients
+  }, [clients, q])
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+
+  async function save(e) {
+    e.preventDefault(); setError('')
+    const g = name.trim()
+    if (!g) return setError('Dê um nome ao grupo')
+    if (tags.some((t) => groupKey(t) === groupKey(g))) return setError('Já existe um grupo com este nome')
+    setBusy(true)
+    const { error: e1 } = await sb.from('salons').update({ client_groups: [...(salon.client_groups ?? []), g] }).eq('id', salon.id)
+    if (e1) { setBusy(false); return setError(errMsg(e1)) }
+    const chosen = clients.filter((c) => picked.has(c.id))
+    for (let i = 0; i < chosen.length; i += 20) {
+      await Promise.all(chosen.slice(i, i + 20).map((c) => sb.from('clients').update({ tags: [...new Set([...(c.tags ?? []), g])] }).eq('id', c.id)))
+    }
+    setBusy(false); onSaved(g)
+  }
+
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h3>Novo grupo</h3>
+      {error && <p className="alert">{error}</p>}
+      <label>Nome do grupo<input autoFocus maxLength={40} placeholder="Ex.: VIP, Brasileiras, Lash" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <span className="small muted">Clientes no grupo <span className="muted">(opcional — pode juntar mais tarde)</span> · {picked.size} escolhida{picked.size === 1 ? '' : 's'}</span>
+      <input type="search" placeholder="Procurar cliente" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="pick-list">
+        {shown.slice(0, 200).map((c) => (
+          <label key={c.id} className="check">
+            <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} /> {c.name}
+            {(c.tags ?? []).length > 0 && <span className="muted small"> · {c.tags.join(', ')}</span>}
+          </label>
+        ))}
+        {shown.length > 200 && <span className="muted small">Mostra as primeiras 200 — use a pesquisa.</span>}
+      </div>
+      <div className="row-actions">
+        <button className="btn primary" disabled={busy}>{busy ? 'A guardar…' : 'Criar grupo'}</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>
+      </div>
+    </form>
+  )
 }
 
 function csvCell(v) {
@@ -35,7 +88,8 @@ export function ClientsTab({ salon, clients, reload, openClient, onNewBooking })
   const [sort, setSort] = useState('recent')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
-  const tags = useMemo(() => allTags(clients), [clients])
+  const [grouping, setGrouping] = useState(false)
+  const tags = useMemo(() => allTags(clients, salon.client_groups), [clients, salon.client_groups])
 
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -59,9 +113,11 @@ export function ClientsTab({ salon, clients, reload, openClient, onNewBooking })
     <div className="stack">
       <div className="row-actions">
         <button className="btn primary small" onClick={() => setAdding(true)}>+ Nova cliente</button>
+        <button className="btn small ghost" onClick={() => setGrouping(true)}>+ Novo grupo</button>
         <button className="btn small ghost" onClick={() => setImporting(true)}>Importar (CSV)</button>
         <button className="btn small ghost" onClick={() => exportCsv(list, salon.name)}>Exportar {list.length} (CSV)</button>
       </div>
+      {grouping && <GroupForm salon={salon} clients={clients} tags={tags} onCancel={() => setGrouping(false)} onSaved={(g) => { setGrouping(false); setTag(g); reload() }} />}
       {importing && <ImportWizard salon={salon} clients={clients} reload={reload} onClose={() => setImporting(false)} />}
       {adding && <ClientForm salon={salon} tags={tags} onCancel={() => setAdding(false)} onSaved={(c) => { setAdding(false); reload(); openClient(c.id) }} />}
       <input type="search" placeholder="Procurar por nome, telemóvel ou e-mail" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -182,7 +238,7 @@ export function ClientSheet({ salon, clientId, clients, reload, onClose, onNewBo
   const [merging, setMerging] = useState(false)
   const [mq, setMq] = useState('')
   const [error, setError] = useState('')
-  const tags = useMemo(() => allTags(clients), [clients])
+  const tags = useMemo(() => allTags(clients, salon.client_groups), [clients, salon.client_groups])
 
   useEffect(() => {
     setHistory(null)

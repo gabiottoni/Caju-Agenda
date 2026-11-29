@@ -1,3 +1,4 @@
+import { currency } from './lib.js'
 // Medição de anúncios (Google) na página de marcação de cada salão.
 // Só carrega depois de a visitante aceitar os cookies (RGPD / Lei 41/2004).
 // Nunca enviamos nome, telemóvel ou e-mail para o Google.
@@ -54,7 +55,7 @@ export function track(event, params = {}) {
 // Conversão do Google Ads ("AW-123456789/AbCdEf") — opcional, por salão.
 export function trackConversion(sendTo, value) {
   if (!loadedId || !sendTo || typeof window.gtag !== 'function') return
-  window.gtag('event', 'conversion', { send_to: sendTo, value: value ?? undefined, currency: 'EUR' })
+  window.gtag('event', 'conversion', { send_to: sendTo, value: value ?? undefined, currency: currency() })
 }
 
 // ---------- Umami (self-hosted, sem cookies — não precisa de consentimento) ----------

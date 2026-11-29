@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sb, errMsg, fMoney, fShort, isoDate } from './lib.js'
+import { sb, curSymbol, errMsg, fMoney, fShort, isoDate } from './lib.js'
 
 const CATS = {
   fixed: ['Aluguel', 'Internet', 'Agenda / software', 'Luz', 'Água', 'Telemóvel', 'Contabilidade', 'Seguro', 'Segurança Social', 'Outro'],
@@ -95,7 +95,7 @@ export function ExpensesSection({ salon, expenses, from, to, period, reload }) {
           </div>
           <div className="two">
             <label>Categoria<input required value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} placeholder="Ex.: Aluguel" /></label>
-            <label>Valor (€){f.kind === 'fixed' && <span className="muted"> por mês</span>}<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="0,00" /></label>
+            <label>Valor ({curSymbol()}){f.kind === 'fixed' && <span className="muted"> por mês</span>}<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="0,00" /></label>
             {f.kind === 'fixed'
               ? <label>A contar desde<input type="month" required value={f.day.slice(0, 7)} onChange={(e) => setF({ ...f, day: `${e.target.value}-01` })} /></label>
               : <label>Dia<input type="date" required value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></label>}

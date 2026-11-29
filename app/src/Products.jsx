@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sb, errMsg, fMoney, fShort, fTime, addDays, startOfDay } from './lib.js'
+import { sb, curSymbol, errMsg, fMoney, fShort, fTime, addDays, startOfDay } from './lib.js'
 import { SellForm } from './BookingSheet.jsx'
 
 const cents = (v) => (v === '' || v == null ? null : Math.round(Number(String(v).replace(',', '.')) * 100))
@@ -63,8 +63,8 @@ export function ProductsTab({ salon, clients }) {
         {err && <p className="alert">{err}</p>}
         <label>Nome<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ex.: Sérum de sobrancelhas" /></label>
         <div className="two">
-          <label>Preço de venda (€)<input inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="0,00" /></label>
-          <label>Custo (€)<input inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} placeholder="opcional" /></label>
+          <label>Preço de venda ({curSymbol()})<input inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="0,00" /></label>
+          <label>Custo ({curSymbol()})<input inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} placeholder="opcional" /></label>
           <label>Stock<input type="number" value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} placeholder="opcional" /></label>
         </div>
         <div className="row-actions">
