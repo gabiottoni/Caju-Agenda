@@ -1,32 +1,88 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sb, errMsg, slugify } from './lib.js'
+
+// ---------- Entrar com código enviado por e-mail ----------
+// Sem palavra-passe: a profissional recebe um código de 6 dígitos no e-mail.
+// Limite local: 5 códigos errados em 15 min bloqueiam novas tentativas neste aparelho.
+// (O Supabase aplica também os seus próprios limites por IP no servidor.)
+const MAX_TRIES = 5
+const WINDOW_MS = 15 * 60 * 1000
+const RESEND_S = 60
+const triesKey = (email) => 'login-tries:' + email.trim().toLowerCase()
+function readTries(email) {
+  try {
+    const now = Date.now()
+    return (JSON.parse(localStorage.getItem(triesKey(email))) || []).filter((t) => now - t < WINDOW_MS)
+  } catch { return [] }
+}
+function saveTries(email, list) {
+  try { list.length ? localStorage.setItem(triesKey(email), JSON.stringify(list)) : localStorage.removeItem(triesKey(email)) } catch {}
+}
+function lockLeft(email) {
+  const t = readTries(email)
+  return t.length >= MAX_TRIES ? Math.max(0, t[0] + WINDOW_MS - Date.now()) : 0
+}
+const mins = (ms) => Math.max(1, Math.ceil(ms / 60000))
+
+function authMsg(error) {
+  const m = error?.message ?? ''
+  const status = error?.status
+  if (status === 429 || /rate limit|too many|security purposes/i.test(m)) return 'Muitos pedidos seguidos. Aguarde um pouco e tente outra vez.'
+  if (/signups not allowed|user not found/i.test(m)) return 'Não encontrámos uma conta com este e-mail. Escolha "Criar conta".'
+  if (/expired|invalid/i.test(m)) return 'Código incorreto ou expirado.'
+  return errMsg(error)
+}
 
 export function Login() {
   const [mode, setMode] = useState('in')
+  const [step, setStep] = useState('email')
   const [email, setEmail] = useState('')
-  const [pass, setPass] = useState('')
+  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [wait, setWait] = useState(0) // segundos até poder reenviar
+  const [, tick] = useState(0)
   // sem '#/…': o Supabase acrescenta os dados de acesso depois do '#'
   const back = () => location.href.split('#')[0]
 
-  async function submit(e) {
-    e.preventDefault()
+  useEffect(() => {
+    const id = setInterval(() => { setWait((w) => (w > 0 ? w - 1 : 0)); tick((n) => n + 1) }, 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const locked = step === 'code' ? lockLeft(email) : 0
+
+  async function sendCode(e) {
+    e?.preventDefault()
+    if (!email) return setError('Escreva o seu e-mail.')
     setBusy(true); setError(''); setNotice('')
-    const { data, error } =
-      mode === 'in'
-        ? await sb.auth.signInWithPassword({ email, password: pass })
-        : await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: back() } })
+    const { error } = await sb.auth.signInWithOtp({
+      email: email.trim(),
+      options: { shouldCreateUser: mode === 'up', emailRedirectTo: back() },
+    })
     setBusy(false)
-    if (error) return setError(errMsg(error))
-    if (mode === 'up' && !data.session) setNotice('Conta criada! Abra o e-mail de confirmação para entrar.')
+    if (error) return setError(authMsg(error))
+    setStep('code'); setCode(''); setWait(RESEND_S)
+    setNotice(`Enviámos um código para ${email.trim()}. Veja também o spam.`)
   }
 
-  async function forgot() {
-    if (!email) return setError('Escreva o seu e-mail primeiro.')
-    await sb.auth.resetPasswordForEmail(email, { redirectTo: back() })
-    setNotice('Enviámos um link para redefinir a palavra-passe.')
+  async function verify(e) {
+    e.preventDefault()
+    if (lockLeft(email)) return
+    const token = code.replace(/\D/g, '')
+    if (token.length < 6) return setError('O código tem 6 dígitos.')
+    setBusy(true); setError(''); setNotice('')
+    const { error } = await sb.auth.verifyOtp({ email: email.trim(), token, type: 'email' })
+    setBusy(false)
+    if (!error) return saveTries(email, [])
+    if (error.status === 429) return setError(authMsg(error))
+    const list = [...readTries(email), Date.now()]
+    saveTries(email, list)
+    const left = MAX_TRIES - list.length
+    setError(left > 0
+      ? `Código incorreto ou expirado. ${left === 1 ? 'Resta 1 tentativa' : `Restam ${left} tentativas`}.`
+      : `Demasiadas tentativas. Por segurança, tente de novo daqui a ${mins(lockLeft(email))} min.`)
   }
 
   return (
@@ -36,22 +92,40 @@ export function Login() {
         <h1>Marcações sem complicação</h1>
         <p className="muted">As suas clientes marcam pelo link, a profissional aprova e recebe tudo no calendário.</p>
       </header>
-      <form className="card stack" onSubmit={submit}>
-        <div className="seg" role="tablist">
-          <button type="button" role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => setMode('in')}>Entrar</button>
-          <button type="button" role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>Criar conta</button>
-        </div>
-        {error && <p className="alert" role="alert">{error}</p>}
-        {notice && <p className="notice" role="status">{notice}</p>}
-        <label>E-mail<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <label>
-          Palavra-passe
-          <input type="password" required minLength={6} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} value={pass} onChange={(e) => setPass(e.target.value)} />
-        </label>
-        <button className="btn primary big" disabled={busy}>{busy ? 'Aguarde…' : mode === 'in' ? 'Entrar' : 'Criar conta'}</button>
-        {mode === 'up' && <p className="muted small legal-note">Ao criar conta aceita os <a href="termos.html" target="_blank" rel="noreferrer">Termos de Uso</a> e a <a href="privacidade.html" target="_blank" rel="noreferrer">Política de Privacidade</a>.</p>}
-        {mode === 'in' && <button type="button" className="link" onClick={forgot}>Esqueci a palavra-passe</button>}
-      </form>
+      {step === 'email' ? (
+        <form className="card stack" onSubmit={sendCode}>
+          <div className="seg" role="tablist">
+            <button type="button" role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => { setMode('in'); setError('') }}>Entrar</button>
+            <button type="button" role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => { setMode('up'); setError('') }}>Criar conta</button>
+          </div>
+          {error && <p className="alert" role="alert">{error}</p>}
+          {notice && <p className="notice" role="status">{notice}</p>}
+          <label>E-mail<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <button className="btn primary big" disabled={busy}>{busy ? 'A enviar…' : 'Enviar código por e-mail'}</button>
+          <p className="muted small">Vai receber um código de 6 dígitos — não precisa de palavra-passe.</p>
+          {mode === 'up' && <p className="muted small legal-note">Ao criar conta aceita os <a href="termos.html" target="_blank" rel="noreferrer">Termos de Uso</a> e a <a href="privacidade.html" target="_blank" rel="noreferrer">Política de Privacidade</a>.</p>}
+        </form>
+      ) : (
+        <form className="card stack" onSubmit={verify}>
+          {error && <p className="alert" role="alert">{error}</p>}
+          {notice && !error && <p className="notice" role="status">{notice}</p>}
+          <label>
+            Código recebido
+            <input
+              required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,10}" maxLength={10}
+              placeholder="000000" value={code} disabled={!!locked}
+              onChange={(e) => setCode(e.target.value.replace(/[^0-9 ]/g, ''))}
+            />
+          </label>
+          <button className="btn primary big" disabled={busy || !!locked}>
+            {locked ? `Bloqueado — tente em ${mins(locked)} min` : busy ? 'A verificar…' : 'Entrar'}
+          </button>
+          <button type="button" className="link" disabled={busy || wait > 0 || !!locked} onClick={sendCode}>
+            {wait > 0 ? `Reenviar código (${wait}s)` : 'Reenviar código'}
+          </button>
+          <button type="button" className="link" onClick={() => { setStep('email'); setError(''); setNotice('') }}>Usar outro e-mail</button>
+        </form>
+      )}
     </div>
   )
 }
