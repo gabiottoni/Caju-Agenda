@@ -163,6 +163,9 @@ function EditForm({ b, services, onCancel, onSaved }) {
   const [notes, setNotes] = useState(b.notes ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  // trocar a cliente da marcação (ex.: escolhida a cliente errada)
+  const [client, setClient] = useState(null) // { id, name, phone, email } quando trocada
+  const [picking, setPicking] = useState(false)
 
   const totalDur = rows.reduce((a, r) => a + (Number(r.dur) || 0), 0)
   const totalPrice = rows.reduce((a, r) => a + (cents(r.price) ?? 0), 0)
@@ -187,6 +190,11 @@ function EditForm({ b, services, onCancel, onSaved }) {
       starts_at: start.toISOString(), ends_at: end.toISOString(), notes: notes.trim() || null,
     }
     if (moved) Object.assign(patch, { reminder_sent_at: null, wa_reminder_status: null, wa_reminder_error: null })
+    if (client) Object.assign(patch, {
+      client_id: client.id, client_name: client.name, client_phone: client.phone || null, client_email: client.email || null,
+      // o lembrete e a resposta eram da outra cliente
+      reminder_sent_at: null, wa_reminder_status: null, wa_reminder_error: null, client_confirmed_at: null, client_reply: null, client_reply_at: null,
+    })
     setBusy(true)
     const { error } = await sb.from('bookings').update(patch).eq('id', b.id)
     setBusy(false)
@@ -197,7 +205,18 @@ function EditForm({ b, services, onCancel, onSaved }) {
   return (
     <form className="stack" onSubmit={save}>
       <h2 className="modal-title">Editar marcação</h2>
-      <p className="muted small">{b.client_name}</p>
+      <div className="stack tight">
+        <span className="small"><b>Cliente</b></span>
+        {picking ? (
+          <ClientPicker salonId={b.salon_id} currentId={b.client_id} onPick={(c) => { setClient(c); setPicking(false) }} onCancel={() => setPicking(false)} />
+        ) : (
+          <p className="small">
+            {client ? <><s className="muted">{b.client_name}</s> → <b>{client.name}</b></> : b.client_name}{' '}
+            <button type="button" className="link small" onClick={() => setPicking(true)}>Trocar cliente</button>
+            {client && <> · <button type="button" className="link small" onClick={() => setClient(null)}>Desfazer</button></>}
+          </p>
+        )}
+      </div>
       {err && <p className="alert">{err}</p>}
       <div className="two">
         <label>Dia<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
@@ -283,5 +302,36 @@ export function SellForm({ salon, booking, clientId, onCancel, onSaved }) {
         <button type="button" className="btn ghost" onClick={onCancel}>Voltar</button>
       </div>
     </form>
+  )
+}
+
+function ClientPicker({ salonId, currentId, onPick, onCancel }) {
+  const [q, setQ] = useState('')
+  const [list, setList] = useState([])
+  useEffect(() => {
+    const t = q.trim()
+    if (t.length < 2) { setList([]); return }
+    const h = setTimeout(async () => {
+      const digits = t.replace(/\D/g, '')
+      let query = sb.from('clients').select('id, name, phone, email').eq('salon_id', salonId).order('name').limit(20)
+      query = digits.length >= 3 ? query.ilike('phone_key', `%${digits}%`) : query.ilike('name', `%${t.replace(/[%_,()]/g, ' ')}%`)
+      const { data } = await query
+      setList((data ?? []).filter((c) => c.id !== currentId))
+    }, 250)
+    return () => clearTimeout(h)
+  }, [q, salonId, currentId])
+  return (
+    <div className="stack tight">
+      <input type="search" autoFocus placeholder="Nome ou telemóvel da cliente certa" value={q} onChange={(e) => setQ(e.target.value)} />
+      {q.trim().length >= 2 && list.length === 0 && <span className="muted small">Nenhuma cliente encontrada. Crie-a primeiro em Clientes.</span>}
+      <div className="pick-list">
+        {list.map((c) => (
+          <button type="button" key={c.id} className="pick-row" onClick={() => onPick(c)}>
+            <b>{c.name}</b> <span className="muted small">{[c.phone, c.email].filter(Boolean).join(' · ')}</span>
+          </button>
+        ))}
+      </div>
+      <button type="button" className="link small" onClick={onCancel}>Cancelar</button>
+    </div>
   )
 }

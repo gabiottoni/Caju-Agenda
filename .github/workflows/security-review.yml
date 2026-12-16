@@ -1,0 +1,44 @@
+# Agente de segurança: todas as segundas-feiras o Claude revê o código e a base de dados descrita no
+# repositório e abre uma issue com as falhas encontradas e as melhorias propostas.
+# Também se pode correr à mão em Actions → Revisão de segurança → Run workflow.
+# Precisa do segredo ANTHROPIC_API_KEY (Settings → Secrets and variables → Actions). Sem ele, não corre.
+name: Revisão de segurança
+on:
+  schedule:
+    - cron: '30 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  id-token: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar chave
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: echo "ok=$([ -n "$KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+      - uses: anthropics/claude-code-action@v1
+        if: steps.key.outputs.ok == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: '--max-turns 40 --allowedTools "Read,Glob,Grep,Bash(gh issue list:*),Bash(gh issue create:*)"'
+          prompt: |
+            És o agente de segurança da Agenda Caju (React + Supabase; o código está em app/src e supabase/functions).
+            Faz uma revisão de segurança do repositório, com foco em:
+            - dados pessoais das clientes (RGPD) e o que a página pública de marcação deixa ver ou fazer;
+            - funções Edge do Supabase: autenticação (JWT, x-admin-token), validação de entradas, CORS, segredos;
+            - código do painel: XSS, links abertos, dados guardados no navegador;
+            - limites de abuso (login com 5 tentativas a cada 15 min, marcações por IP) e formas de os contornar;
+            - dependências desatualizadas ou com falhas conhecidas (app/package.json).
+            Não alteres ficheiros. Antes de abrir uma issue, vê com `gh issue list --label seguranca --state open`
+            se o mesmo problema já está aberto.
+            Abre UMA issue nova com `gh issue create --label seguranca` (se a etiqueta não existir, abre sem etiqueta),
+            título "Revisão de segurança — <data de hoje>", em português de Portugal, com:
+            1. resumo em 3 linhas; 2. cada problema com gravidade (alta/média/baixa), ficheiro e linha, risco e correção
+            proposta; 3. melhorias recomendadas. Se não encontrares nada relevante, diz isso na issue.

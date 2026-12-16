@@ -14,10 +14,18 @@ export function Login() {
   async function submit(e) {
     e.preventDefault()
     setBusy(true); setError(''); setNotice('')
-    const { data, error } =
-      mode === 'in'
-        ? await sb.auth.signInWithPassword({ email, password: pass })
-        : await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: back() } })
+    if (mode === 'in') {
+      // o login passa pela função "login", que bloqueia após 5 tentativas falhadas em 15 minutos
+      const { data, error } = await sb.functions.invoke('login', { body: { email, password: pass } })
+      let msg = data?.error
+      if (error && !msg) { try { msg = (await error.context.json()).error } catch { msg = 'Não foi possível entrar agora. Tente de novo.' } }
+      if (msg) { setBusy(false); return setError(msg) }
+      const { error: e2 } = await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token })
+      setBusy(false)
+      if (e2) setError(errMsg(e2))
+      return
+    }
+    const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: back() } })
     setBusy(false)
     if (error) return setError(errMsg(error))
     if (mode === 'up' && !data.session) setNotice('Conta criada! Abra o e-mail de confirmação para entrar.')

@@ -1,0 +1,14 @@
+# Dependabot: avisa e abre pull requests quando uma dependência tem uma falha de segurança conhecida
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: [seguranca, dependencias]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

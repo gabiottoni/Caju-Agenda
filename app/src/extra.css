@@ -156,3 +156,4 @@ label.check.consent input { width: 20px; height: 20px; flex: 0 0 20px; margin-to
 .card .tag { display: inline-block; margin-top: 6px }
 .pre { white-space: pre-wrap; background: var(--leaf-soft); padding: 8px 10px; border-radius: 10px }
 fieldset { border: 0; padding: 0; margin: 0 }
+.pick-list .pick-row { display: block; width: 100%; margin-bottom: 6px }
