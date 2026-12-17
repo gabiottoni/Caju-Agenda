@@ -213,7 +213,7 @@ export function Hours({ salon, hours, reload }) {
 
 export function Blocks({ salon, blocks, reload }) {
   const today = isoDate(new Date())
-  const EMPTY_B = { from: today, to: today, allDay: true, start: '13:00', end: '14:00', reason: '' }
+  const EMPTY_B = { from: today, to: today, allDay: true, start: '13:00', end: '14:00', reason: '', repeat: 'none', until: '' }
   const [f, setF] = useState(EMPTY_B)
   const [editId, setEditId] = useState(null)
   const [error, setError] = useState('')
@@ -226,7 +226,18 @@ export function Blocks({ salon, blocks, reload }) {
     const t = new Date(b.ends_at)
     const whole = isWhole(s, t)
     setEditId(b.id); setError('')
-    setF({ from: isoDate(s), to: isoDate(whole ? addDays(t, -1) : s), allDay: whole, start: whole ? '13:00' : hhmm(s), end: whole ? '14:00' : hhmm(t), reason: b.reason ?? '' })
+    setF({ from: isoDate(s), to: isoDate(whole ? addDays(t, -1) : s), allDay: whole, start: whole ? '13:00' : hhmm(s), end: whole ? '14:00' : hhmm(t), reason: b.reason ?? '', repeat: 'none', until: '' })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  // Replicar: abre o formulário como novo bloqueio, igual a este, a repetir todas as semanas a partir da semana seguinte
+  function replicate(b) {
+    const s = new Date(b.starts_at)
+    const t = new Date(b.ends_at)
+    const whole = isWhole(s, t)
+    const next = addDays(s, 7)
+    const nextEnd = whole ? addDays(t, 6) : next
+    setEditId(null); setError('')
+    setF({ from: isoDate(next), to: isoDate(whole ? nextEnd : next), allDay: whole, start: whole ? '13:00' : hhmm(s), end: whole ? '14:00' : hhmm(t), reason: b.reason ?? '', repeat: 'weekly', until: isoDate(addDays(s, 7 * 8)) })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   function cancelEdit() { setEditId(null); setF(EMPTY_B); setError('') }
@@ -243,9 +254,22 @@ export function Blocks({ salon, blocks, reload }) {
     }
     if (t <= s) return setError('O fim tem de ser depois do início.')
     const row = { starts_at: s.toISOString(), ends_at: t.toISOString(), reason: f.reason || null }
+    let rows = [{ ...row, salon_id: salon.id }]
+    if (!editId && f.repeat !== 'none') {
+      if (!f.until) return setError('Escolha até quando repetir.')
+      const step = { daily: 1, weekly: 7, biweekly: 14 }[f.repeat]
+      const [yu, mu, du] = f.until.split('-').map(Number)
+      const last = new Date(yu, mu - 1, du, 23, 59)
+      if (last < s) return setError('A data "Repetir até" tem de ser depois do primeiro bloqueio.')
+      rows = []
+      for (let k = 0; addDays(s, k * step) <= last; k++) {
+        if (rows.length >= 120) return setError('São mais de 120 bloqueios. Escolha uma data "até" mais próxima.')
+        rows.push({ starts_at: addDays(s, k * step).toISOString(), ends_at: addDays(t, k * step).toISOString(), reason: f.reason || null, salon_id: salon.id })
+      }
+    }
     const { error } = editId
       ? await sb.from('blocks').update(row).eq('id', editId)
-      : await sb.from('blocks').insert({ ...row, salon_id: salon.id })
+      : await sb.from('blocks').insert(rows)
     if (error) return setError(errMsg(error))
     setEditId(null); setF({ ...EMPTY_B, from: f.from, to: f.from }); reload()
   }
@@ -278,6 +302,20 @@ export function Blocks({ salon, blocks, reload }) {
             </div>
           </>
         )}
+        {!editId && (
+          <div className="two">
+            <label>
+              Repetir
+              <select value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value, until: f.until || isoDate(addDays(new Date(f.from), e.target.value === 'daily' ? 6 : 7 * 8)) })}>
+                <option value="none">Não repetir</option>
+                <option value="daily">Todos os dias</option>
+                <option value="weekly">Todas as semanas</option>
+                <option value="biweekly">A cada 2 semanas</option>
+              </select>
+            </label>
+            {f.repeat !== 'none' && <label>Até<input type="date" required min={f.from} value={f.until} onChange={(e) => setF({ ...f, until: e.target.value })} /></label>}
+          </div>
+        )}
         <label>Motivo <span className="muted">(só você vê)</span><input maxLength={80} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Ex.: SGART" /></label>
         <div className="row-actions">
           <button className="btn primary">{editId ? 'Guardar alterações' : 'Bloquear'}</button>
@@ -297,6 +335,7 @@ export function Blocks({ salon, blocks, reload }) {
               <div><strong>{label}</strong>{b.reason && <span className="muted small block">{b.reason}</span>}</div>
               <div className="row-actions">
                 <button className="btn small ghost" onClick={() => edit(b)}>Editar</button>
+                <button className="btn small ghost" onClick={() => replicate(b)}>Replicar</button>
                 <button className="btn small ghost danger" onClick={() => remove(b.id)}>Remover</button>
               </div>
             </div>
