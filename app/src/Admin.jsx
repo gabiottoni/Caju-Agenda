@@ -261,10 +261,12 @@ export function Blocks({ salon, blocks, reload }) {
       const [yu, mu, du] = f.until.split('-').map(Number)
       const last = new Date(yu, mu - 1, du, 23, 59)
       if (last < s) return setError('A data "Repetir até" tem de ser depois do primeiro bloqueio.')
+      // mantém a hora (addDays devolve meia-noite)
+      const shift = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
       rows = []
-      for (let k = 0; addDays(s, k * step) <= last; k++) {
+      for (let k = 0; shift(s, k * step) <= last; k++) {
         if (rows.length >= 120) return setError('São mais de 120 bloqueios. Escolha uma data "até" mais próxima.')
-        rows.push({ starts_at: addDays(s, k * step).toISOString(), ends_at: addDays(t, k * step).toISOString(), reason: f.reason || null, salon_id: salon.id })
+        rows.push({ starts_at: shift(s, k * step).toISOString(), ends_at: shift(t, k * step).toISOString(), reason: f.reason || null, salon_id: salon.id })
       }
     }
     const { error } = editId
